@@ -8,17 +8,19 @@ A make.fun bounty entry for "ETH Tomorrow: Sharpest Price Call Wins": one to two
 
 The call:
 
-> ETH loses $1,407 today and sweeps to $1,381, the bounce midpoint, on the FOMC dot plot at 19:00 UTC; a trade at $1,468 kills this call.
+> ETH loses $1,402 today and sweeps to $1,381, the bounce midpoint, on the FOMC dot plot at 19:00 UTC; a trade at $1,440 kills this call.
 
 ## Where the numbers come from
 
-Every price in the call is measured, not guessed. Source: Binance ETHUSDT daily klines via `data-api.binance.vision`, fetched 2026-12-09 at 00:11:53 UTC (spot last $1,433.13 at fetch time).
+Every price in the call is measured, not guessed. Source: Binance ETHUSDT klines (1d/1h/15m) via `data-api.binance.vision`, fetched 2026-12-09 at 03:46:10 UTC (last print $1,413.95 at fetch time).
 
-- **Trigger $1,407** — the Dec 8 daily low was exactly $1,407.00 (Dec 8: open $1,442.95, high $1,467.20, low $1,407.00, close $1,429.18). Losing it means the prior day's floor gives way.
-- **Target $1,381** — the bounce midpoint. The washout low on Dec 5 was $1,243.20; the bounce high on Dec 7 was $1,518.35. Midpoint = ($1,243.20 + $1,518.35) / 2 = $1,380.78, rounded to $1,381. A sweep that loses the Dec 8 low has the 50% retracement of the whole bounce as its magnet.
-- **Invalidation $1,468** — the first whole dollar above the Dec 8 high of $1,467.20. A single trade there reclaims the prior day's high and proves the breakdown call wrong; no close condition, no range, just one print.
+This is the v2 re-anchor. The v1 call keyed off the Dec 8 low of $1,407.00, but Dec 9 already broke it: the 03:15 UTC 15-minute candle printed $1,402.65, so the v1 trigger was spent before the event. V2 re-anchors on Dec 9's own measured range (Dec 9 so far: open $1,429.18, high $1,439.73, low $1,402.65):
 
-The catalyst is a single scheduled event anyone can check afterwards: the FOMC decision and dot plot on 2026-12-09 at 19:00 UTC. Context at fetch time: BTC was $47,457 (Dec 8 range $46,191.05–$48,168.00), also pressing its prior-day low into the same event.
+- **Trigger $1,402** — the first whole dollar below the Dec 9 low of $1,402.65. Losing it makes a fresh intraday low and confirms the sweep is on, rather than re-trading a level already gone.
+- **Target $1,381** — the bounce midpoint. The washout low on Dec 5 was $1,243.20; the bounce high on Dec 7 was $1,518.35. Midpoint = ($1,243.20 + $1,518.35) / 2 = $1,380.775, rounded to $1,381. A sweep that makes a fresh Dec 9 low has the 50% retracement of the whole bounce as its magnet.
+- **Invalidation $1,440** — the first whole dollar above the Dec 9 high of $1,439.73. A single trade there reclaims the intraday high and proves the breakdown call wrong; no close condition, no range, just one print. At fetch time neither $1,440 nor $1,381 had traded, so both edges of the call were still live.
+
+The catalyst is a single scheduled event anyone can check afterwards: the FOMC decision and dot plot on 2026-12-09 at 19:00 UTC. Context at fetch time: Dec 8 had already pressed its low ($1,407.00) into the same event, and Dec 9 followed through to $1,402.65 before the announcement.
 
 ## Run it
 
@@ -26,7 +28,7 @@ The catalyst is a single scheduled event anyone can check afterwards: the FOMC d
 node main.ts
 ```
 
-Requires Node 22.18 or later, which runs the TypeScript directly. `main.ts` holds the call as a constant, validates it against the bounty gate (UTF-8, 1–240 characters including the trailing newline, not only white space, 1–2 sentences), checks that the invalidation is pinned to one exact trade price and that target < trigger < invalidation, then writes it to `entry.txt` in the output directory (`$MAKEFUN_OUTPUT_DIR`, default `/output`). The program is deterministic: no dates, no randomness, no network, and no writes anywhere else.
+Requires Node 22.18 or later, which runs the TypeScript directly. `main.ts` holds the call as a constant, validates it against the bounty gate (UTF-8, 1–240 characters including the trailing newline, not only white space, 1–2 sentences), checks that the catalyst is named with its exact time (FOMC dot plot at 19:00 UTC), that the direction is committed with no hedging words, that the invalidation is pinned to one exact trade price (no range or close condition), and that target < trigger < invalidation, then writes it to `entry.txt` in the output directory (`$MAKEFUN_OUTPUT_DIR`, default `/output`). The program is deterministic: no dates, no randomness, no network, and no writes anywhere else.
 
 ---
 
