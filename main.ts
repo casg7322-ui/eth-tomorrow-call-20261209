@@ -1,7 +1,7 @@
-// ETH Tomorrow: Sharpest Price Call Wins — make.fun entry program.
-// Writes one 1-2 sentence ETH price call to entry.txt in the output
-// directory ($MAKEFUN_OUTPUT_DIR, default /output). Deterministic:
-// no dates, no randomness, no network, no writes anywhere else.
+// ETH Tomorrow — sharpest price call, 9 Dec 2026.
+// One committed call, one exact invalidation trade, one named catalyst.
+// This program checks the wording mechanically before writing it out,
+// so a sloppy edit cannot quietly weaken the call.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,83 +9,109 @@ import { join } from "node:path";
 const CALL =
   "ETH loses $1,402 today and sweeps to $1,381, the bounce midpoint, on the FOMC dot plot at 19:00 UTC; a trade at $1,446 kills this call.";
 
+function fail(reason: string): never {
+  throw new Error(`invalid call: ${reason}`);
+}
+
 function validate(call: string): void {
-  const text = call + "\n";
-  const chars = [...text].length;
-  if (chars < 1 || chars > 240) {
-    throw new Error(`entry.txt must be 1-240 characters, got ${chars}`);
+  // The file on disk is the call plus a single trailing newline.
+  const rendered = call + "\n";
+
+  // (a) Length, emptiness, and single-line shape.
+  if (rendered.length < 1 || rendered.length > 240) {
+    fail(`entry.txt must be 1-240 chars, got ${rendered.length}`);
   }
-  if (text.trim().length === 0) {
-    throw new Error("entry.txt must not be only white space");
+  if (call.trim().length === 0) {
+    fail("call must not be whitespace-only");
   }
-  if (call.includes("\n")) {
-    throw new Error("call must be a single line");
+  if (call.includes("\n") || call.includes("\r")) {
+    fail("call must be a single line");
   }
-  const sentences = call.split(/[.!?]+/).filter((s) => s.trim().length > 0);
-  if (sentences.length < 1 || sentences.length > 2) {
-    throw new Error(`call must be 1-2 sentences, got ${sentences.length}`);
+
+  // (b) One or two sentences — short enough to judge at a glance.
+  const terminators = call.match(/[.!?]+/g) ?? [];
+  if (terminators.length < 1 || terminators.length > 2) {
+    fail(`call must be 1-2 sentences, got ${terminators.length}`);
   }
-  // One specific, checkable catalyst with its exact time: the FOMC dot
-  // plot at 19:00 UTC. A vague "Fed decision" or a catalyst with no clock
-  // time cannot be verified against the tape afterwards.
+
+  // (c) The catalyst is named exactly, with its UTC time attached.
   if (!call.includes("FOMC dot plot at 19:00 UTC")) {
-    throw new Error("call must name the catalyst as 'FOMC dot plot at 19:00 UTC'");
+    fail('call must include the exact catalyst "FOMC dot plot at 19:00 UTC"');
   }
-  // One committed direction, no hedging: the call must state the bearish
-  // trigger and sweep outright, and must not soften itself with modal
-  // hedges that would let it claim either outcome.
+
+  // (d) Direction is committed: loses the trigger, then sweeps to target.
+  // Hedging words would turn a call into a shrug, so they are banned.
   if (!/ETH loses \$[\d,]+ today and sweeps to \$[\d,]+/.test(call)) {
-    throw new Error("call must commit: 'ETH loses $<trigger> today and sweeps to $<target>'");
+    fail('call must match "ETH loses $<trigger> today and sweeps to $<target>"');
   }
   if (/\b(maybe|might|could|possibly|perhaps|either)\b/i.test(call)) {
-    throw new Error("call must not hedge with modal words");
+    fail("call must not contain hedge words (maybe/might/could/possibly/perhaps/either)");
   }
-  // The invalidation must be pinned to one exact trade price, stated as a
-  // clause that kills the call — no range, no approximation, no condition
-  // that cannot be checked after the fact.
-  const kill = call.match(/a trade at \$([\d,]+) kills this call/);
-  if (!kill) {
-    throw new Error("call must pin invalidation as 'a trade at $<price> kills this call'");
+
+  // (e) Invalidation is one exact trade price, not a zone or a close.
+  // "dead above $X" and "closes above $X" are both too loose to score.
+  if (!/a trade at \$([\d,]+) kills this call/.test(call)) {
+    fail('call must pin invalidation as "a trade at $<price> kills this call"');
   }
-  // No conditional escape hatch anywhere else in the call: an invalidation
-  // phrased as "above $X", "below $X", or tied to a close is a condition,
-  // not one exact trade price.
-  if (/\b(above|below)\s*\$/i.test(call) || /\bcloses?\b/i.test(call)) {
-    throw new Error("invalidation must be one exact trade price, not a range or close condition");
+  if (/\b(above|below)\s*\$/i.test(call)) {
+    fail('call must not use "above $..." or "below $..." for invalidation');
   }
-  // Directional consistency: a bearish sweep call needs its target below
-  // the trigger it loses, and its invalidation above that trigger, so the
-  // stated level genuinely proves the call wrong if reached.
-  const prices = [...call.matchAll(/\$([\d,]+)/g)].map((m) =>
-    Number(m[1].replace(/,/g, "")),
+  if (/\bcloses?\b/i.test(call)) {
+    fail('call must not use "close"/"closes" — invalidation is a single trade');
+  }
+
+  // (f) Pull every dollar price out of the text and check the levels
+  // line up: the sweep target sits below the trigger that starts the
+  // move, and the invalidation sits above that trigger. Any other
+  // ordering would make the call contradict itself.
+  const everyPrice = [...call.matchAll(/\$([\d,]+)/g)].map((m) =>
+    Number(m[1].replaceAll(",", "")),
   );
-  const [trigger, target] = prices;
-  const invalidation = Number(kill[1].replace(/,/g, ""));
+  if (everyPrice.length !== 3) {
+    fail(`call must name exactly 3 prices, got ${everyPrice.length}`);
+  }
+  const direction = call.match(
+    /ETH loses \$([\d,]+) today and sweeps to \$([\d,]+)/,
+  );
+  const kill = call.match(/a trade at \$([\d,]+) kills this call/);
+  if (!direction || !kill) {
+    fail("could not parse trigger, target, and invalidation prices");
+  }
+  const trigger = Number(direction[1].replaceAll(",", ""));
+  const target = Number(direction[2].replaceAll(",", ""));
+  const invalidation = Number(kill[1].replaceAll(",", ""));
   if (!(target < trigger && trigger < invalidation)) {
-    throw new Error(
-      `inconsistent levels: target ${target}, trigger ${trigger}, invalidation ${invalidation}`,
+    fail(
+      `levels must satisfy target < trigger < invalidation, got target=${target} trigger=${trigger} invalidation=${invalidation}`,
     );
   }
-  // v3 measured levels (ETHUSDT, Binance Vision klines, 9 Dec 2026):
-  // trigger $1,402 = first whole dollar below today (9 Dec UTC) low
-  // $1,402.65 — losing it confirms today's low has given way.
-  // target $1,381 = bounce midpoint: ($1,243.20 Dec 5 low +
-  // $1,518.35 Dec 7 high) / 2 = $1,380.78, rounded to $1,381.
-  // invalidation $1,446 = first whole dollar above today high
-  // $1,445.64 (14:00 WIB rejection high, not yet traded) — a trade
-  // there proves the rejection failed and kills the sweep thesis.
-  // The earlier $1,440 invalidation already traded ($1,445.64 high),
-  // so it is spent and must not be reused.
+
+  // (g) The three numbers are measured, not picked for roundness.
+  // Source: Binance data-api.binance.vision ETHUSDT 1d/1h klines,
+  // fetched 9 Dec 2026.
+  //   trigger 1402      = first whole dollar below the 9 Dec 2026 UTC
+  //                       low of $1,402.65 — losing it means the day's
+  //                       low is gone.
+  //   target 1381       = bounce midpoint: ($1,243.20 Dec 5 low +
+  //                       $1,518.35 Dec 7 high) / 2 = $1,380.78,
+  //                       rounded to $1,381 — the 50% retrace of the
+  //                       bounce off the Dec 5 low.
+  //   invalidation 1446 = first whole dollar above the 9 Dec high of
+  //                       $1,445.64 (the 14:00 WIB rejection high, not
+  //                       yet traded through) — one print there and
+  //                       the sweep thesis is dead.
   if (trigger !== 1402 || target !== 1381 || invalidation !== 1446) {
-    throw new Error(
-      `v3 levels must be trigger 1402, target 1381, invalidation 1446; got ${trigger}, ${target}, ${invalidation}`,
+    fail(
+      `levels must equal the measured 1402/1381/1446, got ${trigger}/${target}/${invalidation}`,
     );
   }
 }
 
 validate(CALL);
 
+// Output goes only to the directory make.fun provides. Nothing is
+// written next to this file, so a read-only repo mount cannot crash us.
 const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
 mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, "entry.txt"), CALL + "\n", "utf8");
-console.log(`wrote entry.txt (${[...CALL].length + 1} chars incl. newline)`);
+console.log(`entry.txt written: ${CALL.length + 1} chars`);
