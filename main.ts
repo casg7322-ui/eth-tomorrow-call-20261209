@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const CALL =
-  "ETH loses $1,402 today and sweeps to $1,381, the bounce midpoint, on the FOMC dot plot at 19:00 UTC; a trade at $1,440 kills this call.";
+  "ETH loses $1,402 today and sweeps to $1,381, the bounce midpoint, on the FOMC dot plot at 19:00 UTC; a trade at $1,446 kills this call.";
 
 function validate(call: string): void {
   const text = call + "\n";
@@ -64,6 +64,21 @@ function validate(call: string): void {
   if (!(target < trigger && trigger < invalidation)) {
     throw new Error(
       `inconsistent levels: target ${target}, trigger ${trigger}, invalidation ${invalidation}`,
+    );
+  }
+  // v3 measured levels (ETHUSDT, Binance Vision klines, 9 Dec 2026):
+  // trigger $1,402 = first whole dollar below today (9 Dec UTC) low
+  // $1,402.65 — losing it confirms today's low has given way.
+  // target $1,381 = bounce midpoint: ($1,243.20 Dec 5 low +
+  // $1,518.35 Dec 7 high) / 2 = $1,380.78, rounded to $1,381.
+  // invalidation $1,446 = first whole dollar above today high
+  // $1,445.64 (14:00 WIB rejection high, not yet traded) — a trade
+  // there proves the rejection failed and kills the sweep thesis.
+  // The earlier $1,440 invalidation already traded ($1,445.64 high),
+  // so it is spent and must not be reused.
+  if (trigger !== 1402 || target !== 1381 || invalidation !== 1446) {
+    throw new Error(
+      `v3 levels must be trigger 1402, target 1381, invalidation 1446; got ${trigger}, ${target}, ${invalidation}`,
     );
   }
 }
