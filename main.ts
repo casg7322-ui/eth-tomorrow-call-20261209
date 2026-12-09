@@ -1,48 +1,50 @@
-// ETH Tomorrow v4 — one exact price call, mechanically checked.
+// ETH Tomorrow v5 — one exact price call, mechanically checked.
 //
 // Source for every measured level below:
 // Binance data-api.binance.vision ETHUSDT 1d/1h klines, fetched 9 Dec 2026
-// at 09:47:33 UTC (1d limit 10, 1h limit 48, 15m limit 96 also pulled).
+// at 19:47:06 UTC (1d limit 10, 1h limit 12), after the FOMC decision.
 //
 // Swing endpoints read from the fetched daily candles:
-//   Dec 5, 2026 daily low  = 1243.20
+//   Dec 9, 2026 daily low  = 1402.65
+//   Dec 9, 2026 daily high = 1541.74
 //   Dec 7, 2026 daily high = 1518.35
-// Bounce midpoint = (1243.20 + 1518.35) / 2 = 1380.775 -> 1381 (target).
-// Cap reference = 1518, the Dec 7 high in whole dollars.
+// Dec 9 midpoint = (1402.65 + 1541.74) / 2 = 1472.195 -> 1472 (target).
+// Cap = 1518, the Dec 7 high in whole dollars.
+// Invalidation = 1542, the first whole dollar above the Dec 9 high.
 //
-// Dec 9, 2026 (UTC day, still in progress at fetch time):
-//   high H = 1446.65, low L = 1402.65, last print near 1436.65.
-//   trigger      = first whole dollar below L  = 1402
-//   invalidation = first whole dollar above H  = 1447
-// The prior version's $1,446 invalidation was traded through when the
-// 09:15 UTC 15-minute candle printed its 1446.65 high, so this version
-// re-anchors the kill price one whole dollar above that fresh high.
+// FOMC hour (19:00 UTC, 9 Dec): high 1513.39, low 1464.02 — the hour held
+// under the $1,518 cap and pierced the midpoint, which is what the call
+// projects into the Dec 10 close. Last print at fetch time: 1481.55.
 //
-// Ordering invariant: target 1381 < trigger 1402 < invalidation 1447 < cap 1518.
+// Why v4 is spent: v4 put its kill price at $1,447, and ETH traded through
+// it — price reached $1,541.74 on Dec 9. A call whose invalidation has
+// already traded cannot stand, so v5 re-anchors on the completed Dec 9
+// range and names the realized catalyst: the Fed raised the target range
+// 25bp to 4.00%-4.25% (12-0) and the December SEP put the 2027 median dot
+// at 4.6%, up from 4.1% in September — a hawkish outcome.
+//
+// Ordering invariant: target 1472 < cap 1518 < invalidation 1542.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const CALL =
-  "ETH closes Dec 10 at $1,381, the bounce midpoint: a hawkish FOMC dot plot at 19:00 UTC breaks $1,402 under the $1,518 rejection; a trade at $1,447 kills this call.";
+  "ETH closes Dec 10 at $1,472, the Dec 9 midpoint: the hawkish 2027 median dot at 4.6% holds ETH under the $1,518 rejection; a trade at $1,542 kills this call.";
 
 // Raw fetched inputs, kept so the levels below are derived, not asserted:
-// (1243.20 + 1518.35) / 2 = 1380.775 -> Math.round -> 1381
-// Math.floor(1402.65) = 1402 (first whole dollar below the Dec 9 low)
-// Math.ceil(1446.65)  = 1447 (first whole dollar above the Dec 9 high)
+// (1402.65 + 1541.74) / 2 = 1472.195 -> Math.round -> 1472
 // Math.floor(1518.35) = 1518 (Dec 7 high in whole dollars)
+// Math.ceil(1541.74)  = 1542 (first whole dollar above the Dec 9 high)
 const RAW = {
-  dec5Low: 1243.2,
-  dec7High: 1518.35,
-  dec9High: 1446.65,
   dec9Low: 1402.65,
+  dec9High: 1541.74,
+  dec7High: 1518.35,
 };
 
 const MEASURED = {
-  target: Math.round((RAW.dec5Low + RAW.dec7High) / 2),
-  trigger: Math.floor(RAW.dec9Low),
-  invalidation: Math.ceil(RAW.dec9High),
+  target: Math.round((RAW.dec9Low + RAW.dec9High) / 2),
   cap: Math.floor(RAW.dec7High),
+  invalidation: Math.ceil(RAW.dec9High),
 };
 
 function fail(message: string): never {
@@ -68,16 +70,23 @@ function validate(call: string): void {
     fail("call must stay on a single line");
   }
 
-  const terminators = call.match(/[.!?]/g) ?? [];
-  if (terminators.length < 1 || terminators.length > 2) {
-    fail(`expected 1-2 sentence terminators, saw ${terminators.length}`);
+  // Exactly one sentence terminator. Decimal points between digits (the
+  // "4.6%" dot) are not sentence endings, so they are removed before
+  // counting; what remains must be the single final period.
+  const withoutDecimals = call.replace(/(\d)\.(\d)/g, "$1$2");
+  const terminators = withoutDecimals.match(/[.!?]/g) ?? [];
+  if (terminators.length !== 1) {
+    fail(`expected exactly one sentence terminator, saw ${terminators.length}`);
   }
 
-  if (!call.includes("hawkish FOMC dot plot at 19:00 UTC")) {
-    fail("missing exact catalyst: hawkish FOMC dot plot at 19:00 UTC");
+  if (!call.includes("closes Dec 10 at $1,472")) {
+    fail("missing target phrasing: closes Dec 10 at $1,472");
   }
-  if (!call.includes("closes Dec 10 at $1,381")) {
-    fail("missing target phrasing: closes Dec 10 at $1,381");
+  if (!call.includes("2027 median dot at 4.6%")) {
+    fail("missing exact catalyst: 2027 median dot at 4.6%");
+  }
+  if (!call.includes("$1,518 rejection")) {
+    fail("cap must read: $1,518 rejection");
   }
 
   const hedgeWords = ["maybe", "might", "could", "possibly", "perhaps", "either"];
@@ -96,12 +105,16 @@ function validate(call: string): void {
   if (killPrice !== MEASURED.invalidation) {
     fail(`kill price ${killPrice} != measured invalidation ${MEASURED.invalidation}`);
   }
+  const killClauses = call.match(/kills this call/g) ?? [];
+  if (killClauses.length !== 1) {
+    fail(`expected exactly one kill clause, saw ${killClauses.length}`);
+  }
 
   if (lower.includes("above $") || lower.includes("below $")) {
     fail("zone-style invalidation wording is banned");
   }
   // Close-based invalidation is banned in every common spelling, while the
-  // target wording "closes Dec 10 at $1,381" stays legal because it names a
+  // target wording "closes Dec 10 at $1,472" stays legal because it names a
   // date and a level, never a direction past a level.
   const closeBased = [
     "close above",
@@ -125,25 +138,12 @@ function validate(call: string): void {
     fail("a close measured against above/below is banned");
   }
 
-  // The trigger and the cap must appear in their committed roles, and the
-  // kill clause must appear exactly once so no second, softer exit hides in
-  // the sentence.
-  if (!call.includes("breaks $1,402")) {
-    fail("trigger must read: breaks $1,402");
-  }
-  if (!call.includes("$1,518 rejection")) {
-    fail("cap must read: $1,518 rejection");
-  }
-  const killClauses = call.match(/kills this call/g) ?? [];
-  if (killClauses.length !== 1) {
-    fail(`expected exactly one kill clause, saw ${killClauses.length}`);
-  }
   if (call !== call.trim() || call.includes("  ")) {
     fail("call must have no leading/trailing or double spaces");
   }
 
   const prices = parsePrices(call);
-  const expected = [MEASURED.target, MEASURED.trigger, MEASURED.cap, MEASURED.invalidation];
+  const expected = [MEASURED.target, MEASURED.cap, MEASURED.invalidation];
   if (prices.length !== expected.length) {
     fail(`expected ${expected.length} dollar prices, parsed ${prices.length}`);
   }
@@ -153,12 +153,17 @@ function validate(call: string): void {
     }
   }
 
+  // The ordering invariant is checked on the sorted prices as well as in
+  // sentence order, so a future edit cannot keep the right three numbers
+  // while quietly breaking target < cap < invalidation.
   const ordered = [...prices].sort((a, b) => a - b);
-  const wantOrder = [MEASURED.target, MEASURED.trigger, MEASURED.invalidation, MEASURED.cap];
-  for (let i = 0; i < wantOrder.length; i += 1) {
-    if (ordered[i] !== wantOrder[i]) {
-      fail("ordering target < trigger < invalidation < cap is broken");
+  for (let i = 0; i < expected.length; i += 1) {
+    if (ordered[i] !== expected[i]) {
+      fail("ordering target < cap < invalidation is broken");
     }
+  }
+  if (!(MEASURED.target < MEASURED.cap && MEASURED.cap < MEASURED.invalidation)) {
+    fail("measured levels violate target < cap < invalidation");
   }
 }
 
